@@ -1,34 +1,16 @@
-// Calories earned by activity: steps (estimated here) and workouts (as Samsung Health reports
-// them through Health Connect). Pure functions, see activity.test.js.
+// Calories earned by activity, as Health Connect reports them (Samsung Health writes the data of
+// the Galaxy Watch there). Pure functions, see activity.test.js.
 //
-// Samsung Health writes the calories of workouts to Health Connect, but not those of everyday
-// steps, so the steps are turned into calories here:
-//   distance (km) = steps × step length, the step length estimated from height and sex
-//   kcal          = distance × body weight (kg) × 0.5
-// 0.5 kcal per kg and km is the net cost of level walking of the ACSM walking equation (0.1 ml O2
-// per kg and metre, 5 kcal per litre O2). Net, i.e. without the resting metabolism, which the
-// calorie target already contains.
+//   activityKcal = the workouts' calories + the active calories outside the workouts
 //
-// Steps taken during a workout are left out of that estimate: the workout's calories cover them.
-
-// Step length as a share of the height, the usual estimate from gait research. DIVERSE: between.
-const STEP_LENGTH_PER_HEIGHT = { MALE: 0.415, FEMALE: 0.413, DIVERSE: 0.414 }
-
-export const NET_KCAL_PER_KG_AND_KM = 0.5
-
-// The estimated step length in metres; null while height or sex are missing.
-export function stepLengthM({ heightCm, sex }) {
-  const factor = STEP_LENGTH_PER_HEIGHT[sex]
-  return heightCm && factor ? (heightCm / 100) * factor : null
-}
-
-// kcal of `steps` steps for a user; 0 while weight, height or sex are missing.
-export function stepKcal(steps, user) {
-  const stepLength = stepLengthM(user)
-  if (!user.weightKg || !stepLength || !(steps > 0)) return 0
-  const distanceKm = (steps * stepLength) / 1000
-  return distanceKm * user.weightKg * NET_KCAL_PER_KG_AND_KM
-}
+// - A workout counts with the total calories burned that its own app wrote within its time: Samsung
+//   Health writes the calories of a workout (also of one added by hand) only that way, and they are
+//   what it shows for the workout. A workout of an app that writes none counts with what the plugin
+//   reports for it (the active calories within its time).
+// - The active calories of the day (Health Connect's total, deduplicated by the source priorities)
+//   cover everything else, everyday steps included. Those within the workouts are left out, as the
+//   workouts' calories cover that time, so nothing counts twice.
+// Nothing is estimated from the steps: the active calories already contain them.
 
 // Workouts can overlap (e.g. recorded by watch and phone); merged so no time counts twice.
 // intervals: [{ start, end }] in ms. Returns sorted, non-overlapping intervals.
@@ -43,52 +25,68 @@ function mergeIntervals(intervals) {
   return merged
 }
 
-// Steps taken during the workouts, from step counts per time bucket (e.g. per hour). Health
-// Connect only counts per bucket, so a bucket that overlaps a workout in part counts with that
-// part, assuming the steps are spread evenly over the bucket.
-// buckets: [{ startDate, endDate, value }], workouts: [{ startDate, endDate }] (ISO strings).
-export function stepsDuringWorkouts(buckets, workouts) {
-  const intervals = mergeIntervals(
-    workouts.map((w) => ({ start: Date.parse(w.startDate), end: Date.parse(w.endDate) })),
-  )
-  let steps = 0
-  for (const bucket of buckets) {
-    const start = Date.parse(bucket.startDate)
-    const end = Date.parse(bucket.endDate)
-    if (!(end > start)) continue
-    let overlap = 0
-    for (const interval of intervals) {
-      overlap += Math.max(0, Math.min(end, interval.end) - Math.max(start, interval.start))
-    }
-    steps += (bucket.value * Math.min(overlap, end - start)) / (end - start)
-  }
-  return steps
-}
-
-// The share of an interval that lies within [start, end) (all ms); 1 for an empty interval inside,
-// and 1 if the day is unknown (data stored before start and end were).
-function shareWithin(intervalStart, intervalEnd, start, end) {
-  if (!(end > start)) return 1
-  if (!(intervalEnd > intervalStart)) return intervalStart >= start && intervalStart < end ? 1 : 0
-  const overlap = Math.min(intervalEnd, end) - Math.max(intervalStart, start)
-  return Math.max(0, overlap) / (intervalEnd - intervalStart)
-}
-
-// Everything the main view shows of a day's activity, from what Health Connect returned:
-// stepBuckets (step counts per hour) and workouts (with totalEnergyBurned in kcal, if known), and
-// the day's start and end (ISO). A workout across midnight counts with the part within the day,
-// assuming its calories are spread evenly over its time.
-// steps: all steps of the day, workouts included. stepKcal: the steps outside workouts.
-// activityKcal: stepKcal plus the workouts' kcal, added to the calorie target.
-export function activitySummary({ start, end, stepBuckets, workouts }, user) {
-  const steps = stepBuckets.reduce((sum, bucket) => sum + bucket.value, 0)
-  const stepsOutsideWorkouts = Math.max(0, steps - stepsDuringWorkouts(stepBuckets, workouts))
-  const kcalOfSteps = stepKcal(stepsOutsideWorkouts, user)
+// The times of the workouts within the day [start, end) (ISO), merged where they overlap, as
+// [{ startDate, endDate }] (ISO): where Health Connect is asked for the active calories during
+// workouts (see healthConnect.readDay).
+export function workoutIntervals(workouts, start, end) {
   const dayStart = Date.parse(start)
   const dayEnd = Date.parse(end)
-  const workoutKcal = workouts.reduce((sum, workout) => {
-    const share = shareWithin(Date.parse(workout.startDate), Date.parse(workout.endDate), dayStart, dayEnd)
-    return sum + (workout.totalEnergyBurned ?? 0) * share
+  return mergeIntervals(
+    workouts.map((w) => ({
+      start: Math.max(Date.parse(w.startDate), dayStart),
+      end: Math.min(Date.parse(w.endDate), dayEnd),
+    })),
+  ).map((i) => ({ startDate: new Date(i.start).toISOString(), endDate: new Date(i.end).toISOString() }))
+}
+
+// The sum of the entries within [startMs, endMs): an entry that lies there in part counts with
+// that part of its time (its value spread evenly over it), one at a single moment if it is inside.
+export function sumWithin(entries, startMs, endMs) {
+  return entries.reduce((sum, entry) => {
+    const from = Date.parse(entry.startDate)
+    const to = Date.parse(entry.endDate)
+    if (!(to > from)) return from >= startMs && from < endMs ? sum + entry.value : sum
+    const overlap = Math.max(0, Math.min(to, endMs) - Math.max(from, startMs))
+    return sum + (entry.value * overlap) / (to - from)
   }, 0)
-  return { steps, stepKcal: kcalOfSteps, activityKcal: kcalOfSteps + workoutKcal }
+}
+
+// The kcal a workout counts with on the day [start, end) (ISO): the total calories burned its own
+// app (sourceId) wrote within its time, or, if there are none, the plugin's value
+// (totalEnergyBurned). A workout across midnight counts with the part within the day.
+// totalCalories: [{ startDate, endDate, value, sourceId }], all of the day.
+export function workoutKcal(workout, totalCalories, start, end) {
+  const workoutStart = Date.parse(workout.startDate)
+  const workoutEnd = Date.parse(workout.endDate)
+  const from = Math.max(workoutStart, Date.parse(start))
+  const to = Math.min(workoutEnd, Date.parse(end))
+  if (!(to > from)) return 0
+  const own = (totalCalories ?? []).filter((entry) => workout.sourceId && entry.sourceId === workout.sourceId)
+  const total = sumWithin(own, from, to)
+  if (total > 0) return total
+  return ((workout.totalEnergyBurned ?? 0) * (to - from)) / (workoutEnd - workoutStart)
+}
+
+// Everything the main view shows of a day's activity. From Samsung Health (samsungHealth.readDay,
+// source 'samsungHealth'): its steps and activity calories as they are, Samsung has already added
+// workouts and everyday activity. Otherwise from what healthConnect.readDay returned:
+// steps (Health Connect's total of the day), workouts, totalCalories (entries of the day), activeKcal
+// (active calories of the day) and activeKcalInWorkouts (those during the workouts), start and end
+// (ISO). The steps are shown and compared with the step goal; their calories are part of the
+// active calories, so they add nothing themselves. activityKcal: added to the calorie target.
+export function activitySummary(data) {
+  if (data.source === 'samsungHealth') return { steps: data.steps ?? 0, activityKcal: data.activeKcal ?? 0 }
+  const { start, end, steps, workouts, totalCalories, activeKcal, activeKcalInWorkouts } = data
+  const workoutsKcal = workouts.reduce((sum, workout) => sum + workoutKcal(workout, totalCalories, start, end), 0)
+  const active = activeKcal ?? 0
+  const activeInWorkouts = Math.min(active, activeKcalInWorkouts ?? 0)
+  const activeOutside = active - activeInWorkouts
+  return {
+    steps: steps ?? 0,
+    workoutKcal: workoutsKcal,
+    activeKcal: active,
+    activeKcalInWorkouts: activeInWorkouts,
+    activeKcalOutside: activeOutside,
+    activityKcal: workoutsKcal + activeOutside,
+  }
 }
