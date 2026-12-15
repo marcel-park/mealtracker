@@ -92,18 +92,19 @@ describe('workoutRows', () => {
     ...watch,
   }
 
-  it('shows what the plugin reports next to the active and total calories in the workout', () => {
+  it('shows what counts and what the plugin reports next to the active and total calories in the workout', () => {
     const entries = {
       calories: [entry(at(18, 10), at(18, 11), 3.3), entry(at(12), at(13), 50)],
       totalCalories: [entry(at(18), at(19), 692)],
     }
-    expect(workoutRows([workout], entries)).toEqual([
+    expect(workoutRows([workout], entries, at(0), at(0, 0, 18))).toEqual([
       {
         workoutType: 'running',
         startDate: at(18),
         endDate: at(19),
         minutes: 60,
         source: sourceLabel(watch),
+        countedKcal: 692,
         pluginKcal: 3.3,
         activeKcal: 3.3,
         totalKcal: 692,
@@ -112,7 +113,8 @@ describe('workoutRows', () => {
   })
 
   it('leaves out calories that could not be read, and a missing plugin value', () => {
-    const [row] = workoutRows([{ ...workout, totalEnergyBurned: undefined }], { calories: { error: 'kein Zugriff' } })
+    const [row] = workoutRows([{ ...workout, totalEnergyBurned: undefined }], { calories: { error: 'kein Zugriff' } }, at(0), at(0, 0, 18))
+    expect(row.countedKcal).toBe(0)
     expect(row.pluginKcal).toBeNull()
     expect(row.activeKcal).toBeNull()
     expect(row.totalKcal).toBeNull()
@@ -120,39 +122,27 @@ describe('workoutRows', () => {
 })
 
 describe('activityCalculation', () => {
-  const user = { weightKg: 80, heightCm: 180, sex: 'MALE' }
-  const hour = (h, value) => ({ startDate: at(h), endDate: at(h + 1), value })
-
-  it('shows the steps of the main view step by step', () => {
+  it('shows how the main view adds workouts and active calories', () => {
     const activity = {
       start: at(0),
       end: at(0, 0, 18),
-      stepBuckets: [hour(8, 10000), hour(18, 2000)],
-      workouts: [{ startDate: at(18), endDate: at(19), totalEnergyBurned: 692 }],
+      steps: 12000,
+      workouts: [{ startDate: at(18), endDate: at(19), totalEnergyBurned: 3.3, sourceId: watch.sourceId }],
+      totalCalories: [entry(at(18), at(19), 692)],
+      activeKcal: 400,
+      activeKcalInWorkouts: 3.3,
     }
-    const calculation = activityCalculation(activity, user)
+    const calculation = activityCalculation(activity)
     expect(calculation.steps).toBe(12000)
-    expect(calculation.stepsInWorkouts).toBe(2000)
-    expect(calculation.stepsOutside).toBe(10000)
-    expect(calculation.stepLengthM).toBeCloseTo(0.747, 6)
-    expect(calculation.distanceKm).toBeCloseTo(7.47, 6)
-    // 7.47 km × 80 kg × 0.5 kcal per kg and km
-    expect(calculation.stepKcal).toBeCloseTo(298.8, 6)
     expect(calculation.workoutKcal).toBeCloseTo(692, 6)
-    expect(calculation.activityKcal).toBeCloseTo(990.8, 6)
-    expect(calculation.missing).toEqual([])
-  })
-
-  it('names the body data the estimate still needs', () => {
-    const activity = { start: at(0), end: at(0, 0, 18), stepBuckets: [hour(8, 1000)], workouts: [] }
-    const calculation = activityCalculation(activity, { weightKg: null, heightCm: 180, sex: null })
-    expect(calculation.stepKcal).toBe(0)
-    expect(calculation.missing).toEqual(['Gewicht', 'Geschlecht'])
+    expect(calculation.activeKcalInWorkouts).toBeCloseTo(3.3, 6)
+    expect(calculation.activeKcalOutside).toBeCloseTo(396.7, 6)
+    expect(calculation.activityKcal).toBeCloseTo(1088.7, 6)
   })
 
   it('is null without data', () => {
-    expect(activityCalculation(null, user)).toBeNull()
-    expect(activityCalculation({ error: 'nicht verbunden' }, user)).toBeNull()
+    expect(activityCalculation(null)).toBeNull()
+    expect(activityCalculation({ error: 'nicht verbunden' })).toBeNull()
   })
 })
 
@@ -181,7 +171,7 @@ describe('describeAll', () => {
   }
 
   it('lists access, totals, workouts and every type with its entries', () => {
-    const text = describeAll(data, {})
+    const text = describeAll(data)
     expect(text).toContain('Zugriff auf 2 von 23 Datenarten')
     expect(text).toContain('nicht gelesen: nicht verbunden')
     expect(text).toContain('Schritte: 1.800')
@@ -191,9 +181,15 @@ describe('describeAll', () => {
     expect(text).toContain('Gewicht: keine Einträge')
   })
 
+  it('shows what Samsung Health returned, or why it was not read', () => {
+    const samsung = { steps: 3008, activeKcal: 170.4, totalKcal: 900, activeMinutes: 41, distanceM: 2100 }
+    expect(describeAll({ ...data, samsung })).toContain('Schritte 3.008, Aktivitätskalorien 170,4 kcal')
+    expect(describeAll({ ...data, samsung: { error: 'Developer Mode aus' } })).toContain('nicht gelesen: Developer Mode aus')
+  })
+
   it('copies at most COPIED_ENTRIES entries of a type', () => {
     const many = Array.from({ length: COPIED_ENTRIES + 2 }, (_, i) => entry(at(8, 0), at(8, 0), 60 + (i % 5)))
-    const text = describeAll({ ...data, entries: { steps: many } }, {})
+    const text = describeAll({ ...data, entries: { steps: many } })
     expect(text).toContain('… 2 weitere')
   })
 })

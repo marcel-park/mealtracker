@@ -6,17 +6,20 @@
 // Samsung Health only shares its data if it is allowed to in its own settings (Health Connect);
 // otherwise its workouts are missing here.
 //
-// The calories of a workout: the plugin adds up the active calories within the workout's time and,
-// if there are none, the total calories burned, as apps write them either way.
+// The activity calories are worked out in activity.js from what readDay returns: the workouts with
+// the total calories burned their app wrote, and the active calories of the day and during the
+// workouts. (The plugin's own kcal of a workout are the active calories within its time; Samsung
+// Health writes a workout's calories as total calories burned, so they would be missing there.)
 
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 import { Health } from '@capgo/capacitor-health'
+import { workoutIntervals } from './activity.js'
 import { localDate } from './meals.js'
 
-// What is read: step counts, workouts, and the active and total calories the workout calories come
-// from (see above). Distance is not used, but the plugin asks Health Connect for a workout's
-// distance and calories in one request, which fails as a whole without the distance permission.
+// What is read: step counts, workouts, and the active and total calories (see above). Distance is
+// not used, but the plugin asks Health Connect for a workout's distance and calories in one
+// request, which fails as a whole without the distance permission.
 const READ_TYPES = ['steps', 'workouts', 'calories', 'totalCalories', 'distance']
 
 // Play Store page of Health Connect, for phones that do not have it (Android 13 and older).
@@ -29,6 +32,9 @@ const LAST_READ_KEY = 'healthConnect.lastRead'
 
 // More workouts per day than anybody records; the plugin pages beyond its limit.
 const MAX_WORKOUTS = 100
+
+// More entries of total calories burned per day than apps write (Samsung Health: one per workout).
+const MAX_TOTAL_CALORIES = 5000
 
 export const isSupported = () => Capacitor.getPlatform() === 'android'
 
@@ -77,31 +83,53 @@ export function openStorePage() {
   window.open(HEALTH_CONNECT_STORE_URL, '_blank')
 }
 
-// The steps per hour and the workouts of a day ("2026-11-14", the device's local day), with the
-// day's start and end (ISO). Stored as the last data read if it is still that day: a read started
-// before midnight must not replace today's data. Throws if Health Connect cannot be read.
+// Health Connect's total of a type (deduplicated by the user's source priorities) within a range.
+async function aggregatedSum(range, dataType) {
+  const { samples } = await Health.queryAggregated({ ...range, dataType, bucket: 'day', aggregation: 'sum' })
+  return samples.reduce((sum, sample) => sum + sample.value, 0)
+}
+
+// What the activity of a day ("2026-11-14", the device's local day) is worked out from (see
+// activity.js), with the day's start and end (ISO): the steps of the day, the workouts, the entries of
+// total calories burned, and the active calories of the day and during the workouts. Stored as the
+// last data read if it is still that day: a read started before midnight must not replace today's
+// data. Throws if Health Connect cannot be read.
 export async function readDay(day) {
   const start = new Date(`${day}T00:00:00`)
   const end = new Date(start)
   end.setDate(end.getDate() + 1) // the next midnight, also on days with a clock change
   const range = { startDate: start.toISOString(), endDate: end.toISOString() }
 
-  const [{ samples }, { workouts }] = await Promise.all([
-    // Buckets start at startDate, so these are the hours of the local day. Health Connect removes
-    // duplicates (watch and phone counting the same steps) when it aggregates.
-    Health.queryAggregated({ ...range, dataType: 'steps', bucket: 'hour', aggregation: 'sum', unit: 'count' }),
+  const [steps, { workouts }, { samples: totalCalories }, activeKcal] = await Promise.all([
+    // The day's total, as Health Connect shows it (and other apps read it). Summed per hour,
+    // Health Connect returned fewer steps than its day total.
+    aggregatedSum(range, 'steps'),
     Health.queryWorkouts({ ...range, limit: MAX_WORKOUTS }),
+    Health.readSamples({ ...range, dataType: 'totalCalories', limit: MAX_TOTAL_CALORIES, ascending: true }),
+    aggregatedSum(range, 'calories'),
   ])
+  const activeInWorkouts = await Promise.all(
+    workoutIntervals(workouts, range.startDate, range.endDate).map((interval) => aggregatedSum(interval, 'calories')),
+  )
   const data = {
     day,
     start: range.startDate,
     end: range.endDate,
-    stepBuckets: samples.map(({ startDate, endDate, value }) => ({ startDate, endDate, value })),
-    workouts: workouts.map(({ startDate, endDate, totalEnergyBurned }) => ({
+    steps,
+    workouts: workouts.map(({ startDate, endDate, totalEnergyBurned, sourceId }) => ({
       startDate,
       endDate,
       totalEnergyBurned: totalEnergyBurned ?? null,
+      sourceId: sourceId ?? null,
     })),
+    totalCalories: totalCalories.map(({ startDate, endDate, value, sourceId }) => ({
+      startDate,
+      endDate,
+      value,
+      sourceId: sourceId ?? null,
+    })),
+    activeKcal,
+    activeKcalInWorkouts: activeInWorkouts.reduce((sum, kcal) => sum + kcal, 0),
   }
   if (day === localDate(new Date())) {
     await Preferences.set({ key: LAST_READ_KEY, value: JSON.stringify(data) })
@@ -115,7 +143,8 @@ export async function lastRead(day) {
   if (!value) return null
   try {
     const data = JSON.parse(value)
-    return data.day === day ? data : null
+    // Data stored by earlier versions lacks the calories the activity is worked out from.
+    return data.day === day && 'activeKcal' in data && 'steps' in data ? data : null
   } catch {
     return null
   }

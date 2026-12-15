@@ -29,6 +29,11 @@
         </provider>
     </application>
 
+    <!-- Samsung Health Data SDK: the app has to see Samsung Health (Android 11+) -->
+    <queries>
+        <package android:name="com.sec.android.app.shealth" />
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

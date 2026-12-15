@@ -2,7 +2,9 @@
 // type with its entries per source, the workouts with the calories around them, and how the main
 // view gets its activity calories from that. Pure functions, see healthData.test.js.
 
-import { NET_KCAL_PER_KG_AND_KM, activitySummary, stepKcal, stepLengthM, stepsDuringWorkouts } from './activity.js'
+import { activitySummary, sumWithin, workoutKcal } from './activity.js'
+
+export { sumWithin }
 
 // kind 'sum': entries add up (steps, kcal, minutes); 'level': each entry is a measurement
 // (resting heart rate, weight), shown as lowest, average and highest.
@@ -102,32 +104,22 @@ export function summarizeBySource(entries, kind) {
     .sort((a, b) => b.count - a.count || a.source.localeCompare(b.source))
 }
 
-// The sum of the entries within [startMs, endMs): an entry that lies there in part counts with
-// that part of its time (its value spread evenly over it), one at a single moment if it is inside.
-export function sumWithin(entries, startMs, endMs) {
-  return entries.reduce((sum, entry) => {
-    const from = Date.parse(entry.startDate)
-    const to = Date.parse(entry.endDate)
-    if (!(to > from)) return from >= startMs && from < endMs ? sum + entry.value : sum
-    const overlap = Math.max(0, Math.min(to, endMs) - Math.max(from, startMs))
-    return sum + (entry.value * overlap) / (to - from)
-  }, 0)
-}
-
-// Per workout: its type, time, minutes, source, the kcal the plugin reports for it (what the main
-// view counts) and the active and total calories within its time, of all sources (null if those
-// could not be read).
-export function workoutRows(workouts, entries) {
+// Per workout: its type, time, minutes, source, the kcal it counts with in the main view (see
+// activity.workoutKcal, on the day [start, end), ISO), the kcal the plugin reports for it, and the
+// active and total calories within its time, of all sources (null if those could not be read).
+export function workoutRows(workouts, entries, start, end) {
+  const totalCalories = Array.isArray(entries.totalCalories) ? entries.totalCalories : []
   return workouts.map((workout) => {
-    const start = Date.parse(workout.startDate)
-    const end = Date.parse(workout.endDate)
-    const within = (type) => (Array.isArray(entries[type]) ? sumWithin(entries[type], start, end) : null)
+    const from = Date.parse(workout.startDate)
+    const to = Date.parse(workout.endDate)
+    const within = (type) => (Array.isArray(entries[type]) ? sumWithin(entries[type], from, to) : null)
     return {
       workoutType: workout.workoutType,
       startDate: workout.startDate,
       endDate: workout.endDate,
-      minutes: (end - start) / 60000,
+      minutes: (to - from) / 60000,
       source: sourceLabel(workout),
+      countedKcal: workoutKcal(workout, totalCalories, start, end),
       pluginKcal: workout.totalEnergyBurned ?? null,
       activeKcal: within('calories'),
       totalKcal: within('totalCalories'),
@@ -135,35 +127,12 @@ export function workoutRows(workouts, entries) {
   })
 }
 
-// How the main view gets the day's activity calories (see activity.js), step by step:
-// steps (Health Connect's total, per hour), those during workouts, the rest, step length, distance
-// and kcal of the rest, the workouts' kcal (from the plugin) and the sum. null without data.
-// missing: the body data the estimate still needs.
-export function activityCalculation(activity, user) {
+// How the main view gets the day's activity calories (see activity.js), step by step: the steps
+// (shown only), the workouts' kcal, the active calories of the day, those during the workouts and
+// outside them, and the sum. null without data.
+export function activityCalculation(activity) {
   if (!activity || activity.error) return null
-  const steps = activity.stepBuckets.reduce((sum, bucket) => sum + bucket.value, 0)
-  const stepsInWorkouts = Math.min(steps, stepsDuringWorkouts(activity.stepBuckets, activity.workouts))
-  const stepsOutside = steps - stepsInWorkouts
-  const stepLength = stepLengthM(user)
-  const summary = activitySummary(activity, user)
-  const missing = [
-    !user.weightKg && 'Gewicht',
-    !user.heightCm && 'Größe',
-    !user.sex && 'Geschlecht',
-  ].filter(Boolean)
-  return {
-    steps,
-    stepsInWorkouts,
-    stepsOutside,
-    stepLengthM: stepLength,
-    distanceKm: stepLength ? (stepsOutside * stepLength) / 1000 : null,
-    weightKg: user.weightKg ?? null,
-    kcalPerKgAndKm: NET_KCAL_PER_KG_AND_KM,
-    stepKcal: stepKcal(stepsOutside, user),
-    workoutKcal: summary.activityKcal - summary.stepKcal,
-    activityKcal: summary.activityKcal,
-    missing,
-  }
+  return activitySummary(activity)
 }
 
 export const isError = (value) => value != null && !Array.isArray(value) && typeof value === 'object' && 'error' in value
@@ -191,7 +160,7 @@ export function summaryLine(summary, unit) {
 export const COPIED_ENTRIES = 1000
 
 // Everything as plain text, to copy it out of the app (e.g. into a bug report).
-export function describeAll(data, user) {
+export function describeAll(data) {
   const { day } = data
   const lines = [`Health Connect, ${day} (gelesen ${timeRange(data.readAt, null, day)})`]
   lines.push(
@@ -200,16 +169,26 @@ export function describeAll(data, user) {
       : `Zugriff auf ${data.access.length} von ${Object.keys(TYPE_INFO).length} Datenarten`,
   )
 
-  const calculation = activityCalculation(data.activity, user)
-  lines.push('', 'Rechnung der Hauptansicht:')
+  if (data.samsung) {
+    lines.push('', 'Samsung Health direkt:')
+    if (isError(data.samsung)) lines.push(`  nicht gelesen: ${data.samsung.error}`)
+    else {
+      lines.push(
+        `  Schritte ${formatNumber(data.samsung.steps, 0)}, Aktivitätskalorien ${formatValue(data.samsung.activeKcal, 'kcal')}, Gesamtkalorien bis jetzt ${formatValue(data.samsung.totalKcal, 'kcal')}`,
+        `  Aktive Zeit ${formatValue(data.samsung.activeMinutes, 'min', 0)}, Strecke ${formatValue(data.samsung.distanceM, 'm', 0)}`,
+      )
+    }
+  }
+
+  const calculation = activityCalculation(data.activity)
+  lines.push('', 'Rechnung mit Health Connect:')
   if (!calculation) lines.push(`  nicht gelesen: ${data.activity?.error ?? 'keine Daten'}`)
   else {
     lines.push(
-      `  Schritte ${formatNumber(calculation.steps, 0)}, davon in Workouts ${formatNumber(calculation.stepsInWorkouts, 0)}, außerhalb ${formatNumber(calculation.stepsOutside, 0)}`,
-      `  Schrittlänge ${formatValue(calculation.stepLengthM, 'm', 3)}, Strecke ${formatValue(calculation.distanceKm, 'km', 2)}, Gewicht ${formatValue(calculation.weightKg, 'kg')}`,
-      `  Schrittkalorien ${formatValue(calculation.stepKcal, 'kcal')} + Workouts ${formatValue(calculation.workoutKcal, 'kcal')} = ${formatValue(calculation.activityKcal, 'kcal')}`,
+      `  Schritte ${formatNumber(calculation.steps, 0)} (ohne eigene kcal, stecken in den aktiven Kalorien)`,
+      `  Aktiv verbrannt ${formatValue(calculation.activeKcal, 'kcal')}, davon in Workouts ${formatValue(calculation.activeKcalInWorkouts, 'kcal')}, außerhalb ${formatValue(calculation.activeKcalOutside, 'kcal')}`,
+      `  Workouts ${formatValue(calculation.workoutKcal, 'kcal')} + aktiv außerhalb ${formatValue(calculation.activeKcalOutside, 'kcal')} = ${formatValue(calculation.activityKcal, 'kcal')}`,
     )
-    if (calculation.missing.length > 0) lines.push(`  fehlt im Profil: ${calculation.missing.join(', ')}`)
   }
 
   lines.push('', 'Health Connect gesamt (bereinigt nach Datenquellen-Priorität):')
@@ -222,10 +201,10 @@ export function describeAll(data, user) {
   if (isError(data.workouts)) lines.push(`  Fehler: ${data.workouts.error}`)
   else if (data.workouts.length === 0) lines.push('  keine')
   else {
-    for (const row of workoutRows(data.workouts, data.entries)) {
+    for (const row of workoutRows(data.workouts, data.entries, data.start, data.end)) {
       lines.push(
         `  ${timeRange(row.startDate, row.endDate, day)} ${row.workoutType} (${formatNumber(row.minutes, 0)} min, ${row.source})`,
-        `    Plugin ${formatValue(row.pluginKcal, 'kcal')}, aktiv darin ${formatValue(row.activeKcal, 'kcal')}, insgesamt darin ${formatValue(row.totalKcal, 'kcal')}`,
+        `    zählt ${formatValue(row.countedKcal, 'kcal')}, Plugin ${formatValue(row.pluginKcal, 'kcal')}, aktiv darin ${formatValue(row.activeKcal, 'kcal')}, insgesamt darin ${formatValue(row.totalKcal, 'kcal')}`,
       )
     }
   }
