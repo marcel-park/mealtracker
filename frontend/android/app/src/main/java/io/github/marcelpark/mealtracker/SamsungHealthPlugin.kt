@@ -25,8 +25,9 @@ import kotlinx.coroutines.launch
 /**
  * The day's activity as Samsung Health itself shows it ("Tägliche Aktivität"), read with the
  * Samsung Health Data SDK (app/libs/samsung-health-data-api-*.aar, from developer.samsung.com).
- * Unlike Health Connect, this has Samsung's own activity calories: workouts (also those added by
- * hand) and everyday activity, from phone and watch without overlaps.
+ * Unlike Health Connect (where Samsung Health writes activity calories only for workouts), this
+ * has Samsung's own activity calories: workouts (also those added by hand) and everyday activity,
+ * from phone and watch without overlaps.
  *
  * Reading needs Samsung Health's developer mode ("Developer Mode for Data Read", see
  * frontend/SAMSUNG-HEALTH.md) as long as the app is not a registered Samsung partner.

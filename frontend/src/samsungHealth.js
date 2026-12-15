@@ -1,11 +1,12 @@
 // The day's activity straight from Samsung Health (native plugin "SamsungHealth", see
 // android/app/src/main/java/.../SamsungHealthPlugin.kt and SAMSUNG-HEALTH.md): the steps and the
 // activity calories exactly as Samsung Health shows them ("Tägliche Aktivität"), workouts (also
-// those added by hand) and everyday activity of phone and watch included. Android only.
+// those added by hand) and everyday activity of phone and watch included. Android only: the
+// browser and the iPhone have no Samsung Health; the data never leaves the phone.
 //
-// Samsung Health does not write its activity calories to Health Connect, so this is the only way
-// to get them. While connected, the main view uses this instead of Health Connect.
-// What was read last today is kept in the app's storage, as in healthConnect.js.
+// (Health Connect is not used: Samsung Health writes its activity calories there only for
+// workouts, so everyday activity was missing.) What was read last today is kept in the app's
+// storage, so the main view can still show it when reading fails.
 
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
@@ -25,7 +26,8 @@ export const isSupported = () => Capacitor.getPlatform() === 'android'
 const AVAILABILITY_TIMEOUT_MS = 10000
 
 // { status }: 'available', 'notReady' (Samsung Health missing or outdated, its developer mode
-// off, no answer, or an app built without the SDK; reason says what) or 'unsupported' (browser).
+// off, no answer, or an app built without the SDK; reason says what) or 'unsupported' (browser,
+// iPhone).
 export async function availability() {
   if (!isSupported()) return { status: 'unsupported' }
   let timer

@@ -1,6 +1,6 @@
 <!doctype html>
-<!-- Shown by Health Connect when it asks for, or lists, the app's health permissions (see the
-     Health Connect plugin). Vite copies it into the built app, Capacitor into the Android app. -->
+<!-- What the app does with health data (Samsung Health, see src/samsungHealth.js). Vite copies it
+     into the built app, Capacitor into the Android app. -->
 <html lang="de">
   <head>
     <meta charset="utf-8" />
@@ -15,17 +15,18 @@
   <body>
     <h1>Gesundheitsdaten im Mealtracker</h1>
     <p>
-      Mit deiner Zustimmung liest der Mealtracker aus Health Connect deine Schritte, deine Workouts
-      mit den dabei verbrauchten Kalorien und der Strecke des aktuellen Tages.
+      Mit deiner Zustimmung liest der Mealtracker aus Samsung Health die Schritte, die
+      Aktivitätskalorien, die verbrauchten Kalorien insgesamt, die aktive Zeit und die Strecke
+      des aktuellen Tages.
     </p>
     <p>
       Die App nutzt sie nur, um deinen Kalorienspielraum für den Tag zu berechnen und anzuzeigen.
       Die Daten bleiben auf deinem Gerät. Sie werden nicht an den Mealtracker-Server oder an andere
-      gesendet, und die App schreibt nichts in Health Connect.
+      gesendet, und die App schreibt nichts in Samsung Health.
     </p>
     <p>
       Du kannst die Verbindung im Profil der App trennen und die Berechtigungen jederzeit in
-      Health Connect widerrufen.
+      Samsung Health widerrufen.
     </p>
   </body>
 </html>
