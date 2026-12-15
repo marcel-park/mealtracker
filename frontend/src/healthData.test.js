@@ -1,196 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import {
-  COPIED_ENTRIES,
-  TYPE_GROUPS,
-  TYPE_INFO,
-  activityCalculation,
-  dayLabel,
-  describeAll,
-  entryLine,
-  formatValue,
-  isError,
-  shiftDay,
-  sourceLabel,
-  sumWithin,
-  summarizeBySource,
-  timeRange,
-  workoutRows,
-} from './healthData.js'
+import { dayLabel, describeDay, formatValue, isError, shiftDay } from './healthData.js'
 
-const DAY = '2026-11-17'
-// Local times of DAY (the tests run in the machine's time zone, as the app does).
-const at = (hour, minute = 0, day = 17) => new Date(2026, 10, day, hour, minute).toISOString()
+describe('describeDay', () => {
+  const readAt = new Date(2026, 11, 15, 12, 5)
 
-const watch = { sourceName: 'Galaxy Watch7', sourceId: 'com.sec.android.app.shealth', deviceType: 'watch' }
-const phone = { sourceName: 'com.google.android.apps.healthdata', sourceId: 'com.google.android.apps.healthdata' }
-
-const entry = (from, to, value, source = watch) => ({ startDate: from, endDate: to, value, ...source })
-
-describe('types', () => {
-  it('puts every type except the workouts into exactly one group', () => {
-    const grouped = TYPE_GROUPS.flatMap((group) => group.types)
-    expect(new Set(grouped).size).toBe(grouped.length)
-    expect([...grouped, 'workouts'].sort()).toEqual(Object.keys(TYPE_INFO).sort())
-  })
-})
-
-describe('sourceLabel', () => {
-  it('names device, package and kind of device, each once', () => {
-    expect(sourceLabel(watch)).toBe('Galaxy Watch7 · com.sec.android.app.shealth · watch')
-    expect(sourceLabel(phone)).toBe('com.google.android.apps.healthdata')
-    expect(sourceLabel({})).toBe('unbekannte Quelle')
-  })
-})
-
-describe('timeRange', () => {
-  it('shows the clock for times of the day and the date for others', () => {
-    expect(timeRange(at(8, 15), at(8, 45), DAY)).toBe('08:15–08:45')
-    expect(timeRange(at(23, 40, 16), at(0, 20), DAY)).toBe('16.11. 23:40–00:20')
+  it('lists what Samsung Health returned', () => {
+    const data = { steps: 3008, activeKcal: 170.4, totalKcal: 900, activeMinutes: 41, distanceM: 2100 }
+    const text = describeDay('2026-12-15', data, readAt)
+    expect(text).toContain('Samsung Health, 2026-12-15 (gelesen 12:05)')
+    expect(text).toContain('Schritte: 3.008')
+    expect(text).toContain('Aktivitätskalorien: 170,4 kcal')
+    expect(text).toContain('Strecke: 2.100 m')
   })
 
-  it('shows one time for a measurement at one moment', () => {
-    expect(timeRange(at(7, 5), at(7, 5), DAY)).toBe('07:05')
-    expect(timeRange(at(7, 5), null, DAY)).toBe('07:05')
-  })
-})
-
-describe('summarizeBySource', () => {
-  it('adds up the entries of each source, the one with most entries first', () => {
-    const entries = [entry(at(8), at(9), 300), entry(at(8), at(9), 280, phone), entry(at(9), at(10), 500)]
-    expect(summarizeBySource(entries, 'sum')).toEqual([
-      { source: sourceLabel(watch), count: 2, sum: 800 },
-      { source: sourceLabel(phone), count: 1, sum: 280 },
-    ])
-  })
-
-  it('takes lowest, average and highest value of measurements', () => {
-    const entries = [entry(at(8), at(8), 60), entry(at(9), at(9), 90), entry(at(10), at(10), 75)]
-    expect(summarizeBySource(entries, 'level')).toEqual([
-      { source: sourceLabel(watch), count: 3, min: 60, max: 90, average: 75 },
-    ])
-  })
-})
-
-describe('sumWithin', () => {
-  it('counts an entry with the part of its time inside', () => {
-    // 8:00 to 9:00 with 60 kcal, the range 8:30 to 10:00 covers half of it
-    expect(sumWithin([entry(at(8), at(9), 60)], Date.parse(at(8, 30)), Date.parse(at(10)))).toBeCloseTo(30, 6)
-  })
-
-  it('counts a measurement at one moment only if it lies inside', () => {
-    const entries = [entry(at(8), at(8), 5), entry(at(11), at(11), 7)]
-    expect(sumWithin(entries, Date.parse(at(8)), Date.parse(at(10)))).toBe(5)
-  })
-})
-
-describe('workoutRows', () => {
-  const workout = {
-    workoutType: 'running',
-    startDate: at(18),
-    endDate: at(19),
-    totalEnergyBurned: 3.3,
-    ...watch,
-  }
-
-  it('shows what counts and what the plugin reports next to the active and total calories in the workout', () => {
-    const entries = {
-      calories: [entry(at(18, 10), at(18, 11), 3.3), entry(at(12), at(13), 50)],
-      totalCalories: [entry(at(18), at(19), 692)],
-    }
-    expect(workoutRows([workout], entries, at(0), at(0, 0, 18))).toEqual([
-      {
-        workoutType: 'running',
-        startDate: at(18),
-        endDate: at(19),
-        minutes: 60,
-        source: sourceLabel(watch),
-        countedKcal: 692,
-        pluginKcal: 3.3,
-        activeKcal: 3.3,
-        totalKcal: 692,
-      },
-    ])
-  })
-
-  it('leaves out calories that could not be read, and a missing plugin value', () => {
-    const [row] = workoutRows([{ ...workout, totalEnergyBurned: undefined }], { calories: { error: 'kein Zugriff' } }, at(0), at(0, 0, 18))
-    expect(row.countedKcal).toBe(0)
-    expect(row.pluginKcal).toBeNull()
-    expect(row.activeKcal).toBeNull()
-    expect(row.totalKcal).toBeNull()
-  })
-})
-
-describe('activityCalculation', () => {
-  it('shows how the main view adds workouts and active calories', () => {
-    const activity = {
-      start: at(0),
-      end: at(0, 0, 18),
-      steps: 12000,
-      workouts: [{ startDate: at(18), endDate: at(19), totalEnergyBurned: 3.3, sourceId: watch.sourceId }],
-      totalCalories: [entry(at(18), at(19), 692)],
-      activeKcal: 400,
-      activeKcalInWorkouts: 3.3,
-    }
-    const calculation = activityCalculation(activity)
-    expect(calculation.steps).toBe(12000)
-    expect(calculation.workoutKcal).toBeCloseTo(692, 6)
-    expect(calculation.activeKcalInWorkouts).toBeCloseTo(3.3, 6)
-    expect(calculation.activeKcalOutside).toBeCloseTo(396.7, 6)
-    expect(calculation.activityKcal).toBeCloseTo(1088.7, 6)
-  })
-
-  it('is null without data', () => {
-    expect(activityCalculation(null)).toBeNull()
-    expect(activityCalculation({ error: 'nicht verbunden' })).toBeNull()
-  })
-})
-
-describe('entryLine', () => {
-  it('shows time, value with unit and, if asked, the source', () => {
-    expect(entryLine(entry(at(8), at(8, 1), 3.3), 'calories', DAY)).toBe('08:00–08:01  3,3 kcal')
-    expect(entryLine(entry(at(8), at(8), 52), 'restingHeartRate', DAY, true)).toBe(`08:00  52 bpm  (${sourceLabel(watch)})`)
-  })
-
-  it('shows blood pressure as systolic over diastolic', () => {
-    const pressure = { ...entry(at(7), at(7), 120), systolic: 120, diastolic: 80 }
-    expect(entryLine(pressure, 'bloodPressure', DAY)).toBe('07:00  120/80 mmHg')
-  })
-})
-
-describe('describeAll', () => {
-  const data = {
-    day: DAY,
-    readAt: at(21, 30),
-    access: ['steps', 'calories'],
-    activity: { error: 'nicht verbunden' },
-    workouts: [],
-    totals: { steps: 1800, calories: { error: 'kein Zugriff' } },
-    entries: { steps: [entry(at(8), at(9), 1800)], calories: { error: 'kein Zugriff' }, weight: [] },
-    truncated: [],
-  }
-
-  it('lists access, totals, workouts and every type with its entries', () => {
-    const text = describeAll(data)
-    expect(text).toContain('Zugriff auf 2 von 23 Datenarten')
-    expect(text).toContain('nicht gelesen: nicht verbunden')
-    expect(text).toContain('Schritte: 1.800')
-    expect(text).toContain('Aktiv verbrannte Kalorien: Fehler: kein Zugriff')
-    expect(text).toContain('Workouts:\n  keine')
-    expect(text).toContain(`${sourceLabel(watch)}: 1 Einträge, zusammen 1.800`)
-    expect(text).toContain('Gewicht: keine Einträge')
-  })
-
-  it('shows what Samsung Health returned, or why it was not read', () => {
-    const samsung = { steps: 3008, activeKcal: 170.4, totalKcal: 900, activeMinutes: 41, distanceM: 2100 }
-    expect(describeAll({ ...data, samsung })).toContain('Schritte 3.008, Aktivitätskalorien 170,4 kcal')
-    expect(describeAll({ ...data, samsung: { error: 'Developer Mode aus' } })).toContain('nicht gelesen: Developer Mode aus')
-  })
-
-  it('copies at most COPIED_ENTRIES entries of a type', () => {
-    const many = Array.from({ length: COPIED_ENTRIES + 2 }, (_, i) => entry(at(8, 0), at(8, 0), 60 + (i % 5)))
-    const text = describeAll({ ...data, entries: { steps: many } })
-    expect(text).toContain('… 2 weitere')
+  it('says why nothing was read', () => {
+    expect(describeDay('2026-12-15', { error: '2003: could not get policy' }, readAt)).toContain(
+      'nicht gelesen: 2003: could not get policy',
+    )
   })
 })
 
@@ -202,8 +28,8 @@ describe('helpers', () => {
 
   it('tells errors from data', () => {
     expect(isError({ error: 'x' })).toBe(true)
-    expect(isError([])).toBe(false)
-    expect(isError(12)).toBe(false)
+    expect(isError({ steps: 1 })).toBe(false)
+    expect(isError(null)).toBe(false)
   })
 })
 

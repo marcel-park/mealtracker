@@ -33,12 +33,6 @@
 	<string>Mealtracker verbindet sich mit deinem Mealtracker-Server im lokalen Netzwerk.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Mit der Kamera scannst du den Barcode (EAN) eines Produkts.</string>
-	<!-- @capgo/capacitor-health links HealthKit; uploads to Apple are refused without these texts,
-	     even though the app reads health data only on Android so far. -->
-	<key>NSHealthShareUsageDescription</key>
-	<string>Mealtracker liest deine Schritte und Workouts, um deinen Tagesbedarf zu berechnen.</string>
-	<key>NSHealthUpdateUsageDescription</key>
-	<string>Mealtracker schreibt keine Gesundheitsdaten.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

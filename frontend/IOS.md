@@ -104,10 +104,10 @@ GitHub-Secrets).
   (`canScanEan`). Für iOS bräuchte es ein natives Scanner-Plugin, z. B.
   `@capacitor-mlkit/barcode-scanning`. Den Kamera-Berechtigungstext gibt es in der `Info.plist`
   schon.
-- **Schritte/Workouts:** `healthConnect.js` liest nur Health Connect (Android). Im Profil steht auf
-  dem iPhone „Nur in der Android-App verfügbar“. `@capgo/capacitor-health` kann auch HealthKit
-  lesen. Dafür bräuchte es die HealthKit-Capability in Xcode, also praktisch den bezahlten
-  Account.
+- **Schritte/Aktivitätskalorien:** `samsungHealth.js` liest Samsung Health, das es nur auf Android
+  gibt (siehe `SAMSUNG-HEALTH.md`). Auf dem iPhone fehlt der Punkt im Profil, die Aktivität zählt
+  mit 0 kcal. Für Apple Health bräuchte es ein HealthKit-Plugin und die HealthKit-Capability in
+  Xcode, also praktisch den bezahlten Account.
 
 ## Alternative: mit einem Mac
 

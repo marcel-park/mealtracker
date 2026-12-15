@@ -134,24 +134,8 @@ import {
   sanitizeNumberInput,
   toFieldText,
 } from './bodyData.js'
-import * as healthConnect from './healthConnect.js'
 import * as samsungHealth from './samsungHealth.js'
-import {
-  TYPE_GROUPS,
-  TYPE_INFO,
-  activityCalculation,
-  dayLabel,
-  describeAll,
-  entryLine,
-  formatNumber as formatHealthNumber,
-  formatValue,
-  isError,
-  shiftDay,
-  summarizeBySource,
-  summaryLine,
-  timeRange,
-  workoutRows,
-} from './healthData.js'
+import { dayLabel, describeDay, formatNumber as formatHealthNumber, formatValue, isError, shiftDay } from './healthData.js'
 import {
   NEW_EDITOR,
   UNIT_GRAM,
@@ -1357,8 +1341,9 @@ function dayCalorieTarget(user, shown) {
 }
 
 // Today at a glance. On top, side by side: steps (green once the step goal is reached), the
-// calories left, and the kcal of all activity (workouts and active calories, see activitySummary). The calorie target grows by
-// that activity, and so do the macro targets below, as they are shares of the calories.
+// calories left, and the kcal of all activity (Samsung Health's activity calories, see
+// activitySummary). The calorie target grows by that activity, and so do the macro targets below,
+// as they are shares of the calories.
 // meals: today's meals. activity: see useActivity.
 // Tapped anywhere (or Enter / Space), it opens the daily targets of the further nutrients
 // (onOpen, see NutrientOverview).
@@ -4289,11 +4274,11 @@ function wholeNumberIn(text, min, max) {
 
 // The settings of the user, saved together with one "Speichern": calorie target, step goal, how the
 // calories split into carbs, protein and fat (whole percent, together 100), and the body data the
-// calories of steps and the daily nutrient targets are computed from. All of them must be filled in. Below: color theme and the
-// connection to Health Connect (Android app only), which is kept on the phone, not on the server.
+// daily nutrient targets are computed from. All of them must be filled in. Below: color theme and
+// the connection to Samsung Health (Android app only), which is kept on the phone, not on the server.
 // activity: see useActivity. The daily nutrient targets follow from the saved profile on their own
 // (see dailyTargets.js and NutrientOverview); there is nothing to set for them here.
-// hidden: under the Health Connect data (onOpenHealthData, admins only), which keeps what was typed.
+// hidden: under the Samsung Health data (onOpenHealthData, admins only), which keeps what was typed.
 function ProfilePage({ user, activity, hidden = false, onUserChange, onOpenHealthData, onLogout, onClose, onError }) {
   const [targetText, setTargetText] = useState(String(user.calorieTarget))
   const [stepGoalText, setStepGoalText] = useState(String(user.stepGoal))
@@ -4468,13 +4453,12 @@ function ProfilePage({ user, activity, hidden = false, onUserChange, onOpenHealt
       </div>
 
       <SamsungHealthSetting activity={activity} onError={onError} />
-      <HealthConnectSetting activity={activity} onError={onError} />
 
-      {/* Admins only (the first account): what Health Connect holds, see HealthDataPage. */}
-      {user.admin && healthConnect.isSupported() && (
+      {/* Admins only (the first account): what Samsung Health returns, see HealthDataPage. */}
+      {user.admin && samsungHealth.isSupported() && (
         <div className="field">
           <button type="button" className="btn wide" onClick={onOpenHealthData}>
-            Daten aus Health Connect anzeigen
+            Daten aus Samsung Health anzeigen
           </button>
         </div>
       )}
@@ -4621,82 +4605,11 @@ function BirthDateFields({ texts, onChange }) {
   )
 }
 
-// Connecting Health Connect, which brings in the steps and workouts of the watch. Android only.
-// Connected means: read access granted and switched on here; "Trennen" only stops reading, the
-// permission itself can be withdrawn in Health Connect. Read only while Samsung Health is not
-// connected (see useActivity).
-function HealthConnectSetting({ activity, onError }) {
-  const [availability, setAvailability] = useState(null) // see healthConnect.availability
-  const [isDenied, setIsDenied] = useState(false)
-  const runAction = useActionRunner(onError)
-
-  useEffect(() => {
-    let isCurrent = true
-    healthConnect
-      .availability()
-      .then((result) => isCurrent && setAvailability(result))
-      .catch(() => isCurrent && setAvailability('notInstalled'))
-    return () => {
-      isCurrent = false
-    }
-  }, [])
-
-  function connect() {
-    runAction(async () => {
-      setIsDenied(!(await activity.connect('healthConnect')))
-    })
-  }
-
-  let content
-  if (availability === 'unsupported') {
-    content = <span className="hint">Nur in der Android-App verfügbar.</span>
-  } else if (availability === 'notInstalled') {
-    content = (
-      <>
-        <span className="hint">Health Connect ist nicht installiert.</span>
-        <button type="button" className="btn" onClick={healthConnect.openStorePage}>
-          Health Connect installieren
-        </button>
-      </>
-    )
-  } else if (activity.status !== 'loading' && !activity.connected.healthConnect) {
-    content = (
-      <>
-        <span className="hint">
-          {isDenied ? 'Zugriff nicht erlaubt.' : 'Schritte und Workouts deiner Uhr übernehmen.'}
-        </span>
-        <button type="button" className="btn" onClick={connect}>
-          Verbinden
-        </button>
-      </>
-    )
-  } else if (availability === 'available' && activity.connected.healthConnect) {
-    content = (
-      <>
-        <div className="health-connected">
-          <span>Verbunden</span>
-          <button type="button" className="btn" onClick={() => runAction(() => activity.disconnect('healthConnect'))}>
-            Trennen
-          </button>
-        </div>
-        {activity.connected.samsungHealth && (
-          <span className="hint">Nicht genutzt, solange Samsung Health verbunden ist.</span>
-        )}
-      </>
-    )
-  }
-
-  return (
-    <div className="field health-field">
-      <span>Health Connect</span>
-      {content}
-    </div>
-  )
-}
-
-// Connecting Samsung Health directly (see samsungHealth.js), for its own activity calories. Android
-// only. While connected, the main view reads it instead of Health Connect. Reading needs Samsung
-// Health's developer mode (see SAMSUNG-HEALTH.md); "nicht bereit" names the reason.
+// Connecting Samsung Health (see samsungHealth.js), which brings in the steps and activity calories
+// exactly as Samsung Health shows them. Android only. Connected means: read access granted and
+// switched on here; "Trennen" only stops reading, the permission itself can be withdrawn in Samsung
+// Health. Reading needs Samsung Health's developer mode (see SAMSUNG-HEALTH.md); "nicht bereit"
+// names the reason.
 function SamsungHealthSetting({ activity, onError }) {
   const [availability, setAvailability] = useState(null) // see samsungHealth.availability
   const [isDenied, setIsDenied] = useState(false)
@@ -4712,7 +4625,7 @@ function SamsungHealthSetting({ activity, onError }) {
 
   function connect() {
     runAction(async () => {
-      setIsDenied(!(await activity.connect('samsungHealth')))
+      setIsDenied(!(await activity.connect()))
     })
   }
 
@@ -4721,11 +4634,11 @@ function SamsungHealthSetting({ activity, onError }) {
   let content
   if (!availability) {
     content = <span className="hint">Prüfe Samsung Health …</span>
-  } else if (activity.connected.samsungHealth) {
+  } else if (activity.status === 'ok' || activity.status === 'failed') {
     content = (
       <div className="health-connected">
         <span>Verbunden</span>
-        <button type="button" className="btn" onClick={() => runAction(() => activity.disconnect('samsungHealth'))}>
+        <button type="button" className="btn" onClick={() => runAction(activity.disconnect)}>
           Trennen
         </button>
       </div>
@@ -4753,39 +4666,31 @@ function SamsungHealthSetting({ activity, onError }) {
   )
 }
 
-// Entries listed per type in the view; all of them are in the copied text.
-const HEALTH_DATA_SHOWN_ENTRIES = 300
 const COPIED_FEEDBACK_MS = 1500
 
-// Admin only (see ProfilePage): everything Health Connect holds for a day, to see where steps and
-// calories come from and how the main view gets its activity calories from them (see
-// healthConnect.readAll and healthData.js). Reads when it opens, for another day and on
-// "Aktualisieren". "Zugriff erlauben" asks for the types not granted yet; the main view never needs
-// them.
+// Admin only (see ProfilePage): what Samsung Health returns for a day, the same as the main view
+// reads (see samsungHealth.read), to compare it with Samsung Health's "Tägliche Aktivität". Reads
+// when it opens, for another day and on "Aktualisieren"; the day can be copied as text.
 function HealthDataPage({ onClose, onError }) {
   const today = localDate(new Date())
   const [day, setDay] = useState(today)
-  const [reads, setReads] = useState(0) // counts "Aktualisieren" and granted access, to read again
-  const [result, setResult] = useState(null) // { day, reads, data }
+  const [reads, setReads] = useState(0) // counts "Aktualisieren", to read again
+  const [result, setResult] = useState(null) // { day, reads, data }, data: see samsungHealth.read or { error }
   const [copied, setCopied] = useState(false)
   const runAction = useActionRunner(onError)
-  const isSupported = healthConnect.isSupported()
+  const isSupported = samsungHealth.isSupported()
 
   useEffect(() => {
     if (!isSupported) return
     let isCurrent = true
-    // Samsung Health read directly next to everything of Health Connect, to compare them.
-    Promise.all([
-      healthConnect.readAll(day),
-      samsungHealth.read(day).catch((error) => ({ error: error?.message ?? String(error) })),
-    ]).then(
-      ([data, samsung]) => isCurrent && setResult({ day, reads, data: { ...data, samsung } }),
-      (error) => isCurrent && onError(error.message),
-    )
+    samsungHealth
+      .read(day)
+      .catch((error) => ({ error: error?.message ?? String(error) }))
+      .then((data) => isCurrent && setResult({ day, reads, data }))
     return () => {
       isCurrent = false
     }
-  }, [isSupported, day, reads, onError])
+  }, [isSupported, day, reads])
 
   useEffect(() => {
     if (!copied) return
@@ -4794,27 +4699,18 @@ function HealthDataPage({ onClose, onError }) {
   }, [copied])
 
   const data = result?.day === day && result.reads === reads ? result.data : null
-  const accessCount = data && !isError(data.access) ? data.access.length : null
-  const typeCount = healthConnect.ALL_TYPES.length
 
   function copy() {
     runAction(async () => {
       if (!navigator.clipboard) throw new Error('Kopieren geht hier nicht.')
-      await navigator.clipboard.writeText(describeAll(data))
+      await navigator.clipboard.writeText(describeDay(day, data, new Date()))
       setCopied(true)
-    })
-  }
-
-  function requestAccess() {
-    runAction(async () => {
-      await healthConnect.requestAllAccess()
-      setReads((count) => count + 1)
     })
   }
 
   return (
     <section className="health-data">
-      <TopBar title="Health-Connect-Daten" closeLabel="Zurück zum Profil" onClose={onClose} />
+      <TopBar title="Samsung-Health-Daten" closeLabel="Zurück zum Profil" onClose={onClose} />
       {!isSupported ? (
         <p className="empty">Nur in der Android-App verfügbar.</p>
       ) : (
@@ -4841,177 +4737,36 @@ function HealthDataPage({ onClose, onError }) {
             <button type="button" className="btn small" disabled={!data} onClick={copy}>
               {copied ? 'Kopiert ✓' : 'Text kopieren'}
             </button>
-            {accessCount !== null && accessCount < typeCount && (
-              <button type="button" className="btn small" onClick={requestAccess}>
-                Zugriff erlauben
-              </button>
-            )}
           </div>
-          {data ? <HealthDataContent data={data} /> : <p className="empty">Lese Health Connect …</p>}
+          {!data ? (
+            <p className="empty">Lese Samsung Health …</p>
+          ) : isError(data) ? (
+            <p className="hint">Nicht gelesen: {data.error}</p>
+          ) : (
+            <div className="health-data-content">
+              <dl className="health-data-rows">
+                <dt>Schritte</dt>
+                <dd>{formatHealthNumber(data.steps, 0)}</dd>
+                <dt>Aktivitätskalorien</dt>
+                <dd>{formatValue(data.activeKcal, 'kcal')}</dd>
+                <dt>Gesamtkalorien</dt>
+                <dd>{formatValue(data.totalKcal, 'kcal')}</dd>
+                <dt>Aktive Zeit</dt>
+                <dd>{formatValue(data.activeMinutes, 'min', 0)}</dd>
+                <dt>Strecke</dt>
+                <dd>{formatValue(data.distanceM, 'm', 0)}</dd>
+              </dl>
+              <p className="hint">
+                Wie in Samsung Health unter „Tägliche Aktivität“. Die Hauptansicht nimmt Schritte und Aktivitätskalorien
+                so, wie sie sind: Samsung Health hat Workouts (auch manuell gebuchte) und Alltagsbewegung von Handy und
+                Uhr schon zusammengezählt, ohne etwas doppelt zu zählen. Gesamtkalorien: mit dem Ruheumsatz, heute bis
+                jetzt.
+              </p>
+            </div>
+          )}
         </>
       )}
     </section>
-  )
-}
-
-function HealthDataContent({ data }) {
-  const { day } = data
-  const calculation = activityCalculation(data.activity)
-  const types = TYPE_GROUPS.flatMap((group) => group.types)
-  const notGranted = isError(data.access) ? [] : types.filter((type) => !data.access.includes(type))
-
-  return (
-    <div className="health-data-content">
-      <p className="hint">
-        {isError(data.access)
-          ? `Zugriff nicht prüfbar: ${data.access.error}`
-          : `Zugriff auf ${data.access.length} von ${healthConnect.ALL_TYPES.length} Datenarten.`}
-        {notGranted.length > 0 && ` Kein Zugriff: ${notGranted.map((type) => TYPE_INFO[type].label).join(', ')}.`}
-      </p>
-
-      <div className="section-head">
-        <h2>Samsung Health direkt</h2>
-      </div>
-      {isError(data.samsung) ? (
-        <p className="hint">Nicht gelesen: {data.samsung.error}</p>
-      ) : (
-        <>
-          <dl className="health-data-rows">
-            <dt>Schritte</dt>
-            <dd>{formatHealthNumber(data.samsung.steps, 0)}</dd>
-            <dt>Aktivitätskalorien</dt>
-            <dd>{formatValue(data.samsung.activeKcal, 'kcal')}</dd>
-            <dt>Gesamtkalorien bis jetzt</dt>
-            <dd>{formatValue(data.samsung.totalKcal, 'kcal')}</dd>
-            <dt>Aktive Zeit</dt>
-            <dd>{formatValue(data.samsung.activeMinutes, 'min', 0)}</dd>
-            <dt>Strecke</dt>
-            <dd>{formatValue(data.samsung.distanceM, 'm', 0)}</dd>
-          </dl>
-          <p className="hint">Wie in Samsung Health unter „Tägliche Aktivität“; die Hauptansicht nimmt das, solange Samsung Health verbunden ist.</p>
-        </>
-      )}
-
-      <div className="section-head">
-        <h2>Rechnung mit Health Connect</h2>
-      </div>
-      {calculation ? (
-        <>
-          <dl className="health-data-rows">
-            <dt>Schritte</dt>
-            <dd>{formatHealthNumber(calculation.steps, 0)}</dd>
-            <dt>Aktiv verbrannt</dt>
-            <dd>{formatValue(calculation.activeKcal, 'kcal')}</dd>
-            <dt>davon in Workouts</dt>
-            <dd>{formatValue(calculation.activeKcalInWorkouts, 'kcal')}</dd>
-            <dt>außerhalb von Workouts</dt>
-            <dd>{formatValue(calculation.activeKcalOutside, 'kcal')}</dd>
-            <dt>Workouts</dt>
-            <dd>{formatValue(calculation.workoutKcal, 'kcal')}</dd>
-            <dt>Aktivitätskalorien</dt>
-            <dd>{formatValue(calculation.activityKcal, 'kcal')}</dd>
-          </dl>
-          <p className="hint">
-            Aktivitätskalorien = Workouts + aktiv verbrannte Kalorien außerhalb von Workouts. Ein Workout zählt mit den
-            insgesamt verbrannten Kalorien, die seine App in seiner Zeit geschrieben hat (sonst mit dem Wert des Plugins).
-            Die Schritte stecken in den aktiven Kalorien und werden nicht extra gerechnet.
-          </p>
-        </>
-      ) : (
-        <p className="hint">Nicht gelesen: {data.activity?.error ?? 'keine Daten'}</p>
-      )}
-
-      <div className="section-head">
-        <h2>Health Connect gesamt</h2>
-      </div>
-      <p className="hint">Bereinigt nach der Datenquellen-Priorität in Health Connect, wie die Hauptansicht liest.</p>
-      <dl className="health-data-rows">
-        {Object.entries(data.totals).map(([type, total]) => (
-          <Fragment key={type}>
-            <dt>{TYPE_INFO[type].label}</dt>
-            <dd>{isError(total) ? `Fehler: ${total.error}` : formatValue(total, TYPE_INFO[type].unit, 0)}</dd>
-          </Fragment>
-        ))}
-      </dl>
-
-      <div className="section-head">
-        <h2>Workouts</h2>
-      </div>
-      {isError(data.workouts) ? (
-        <p className="hint">Fehler: {data.workouts.error}</p>
-      ) : data.workouts.length === 0 ? (
-        <p className="hint">Keine Workouts.</p>
-      ) : (
-        workoutRows(data.workouts, data.entries, data.start, data.end).map((row) => (
-          <div key={`${row.startDate}-${row.source}`} className="health-data-workout">
-            <strong>
-              {timeRange(row.startDate, row.endDate, day)} · {row.workoutType} · {formatHealthNumber(row.minutes, 0)} min
-            </strong>
-            <span className="hint">{row.source}</span>
-            <dl className="health-data-rows">
-              <dt>zählt</dt>
-              <dd>{formatValue(row.countedKcal, 'kcal')}</dd>
-              <dt>Plugin</dt>
-              <dd>{formatValue(row.pluginKcal, 'kcal')}</dd>
-              <dt>aktive Kalorien darin</dt>
-              <dd>{formatValue(row.activeKcal, 'kcal')}</dd>
-              <dt>insgesamt darin</dt>
-              <dd>{formatValue(row.totalKcal, 'kcal')}</dd>
-            </dl>
-          </div>
-        ))
-      )}
-
-      {TYPE_GROUPS.map((group) => (
-        <HealthDataGroup key={group.title} group={group} data={data} />
-      ))}
-    </div>
-  )
-}
-
-// One group of types: each type with entries as a collapsible block (sources, then the entries),
-// the others in one line each for "keine Einträge" and errors.
-function HealthDataGroup({ group, data }) {
-  const withEntries = group.types.filter((type) => Array.isArray(data.entries[type]) && data.entries[type].length > 0)
-  const empty = group.types.filter((type) => Array.isArray(data.entries[type]) && data.entries[type].length === 0)
-  const failed = group.types.filter((type) => isError(data.entries[type]))
-
-  return (
-    <>
-      <div className="section-head">
-        <h2>{group.title}</h2>
-      </div>
-      {withEntries.map((type) => {
-        const { label, unit, kind } = TYPE_INFO[type]
-        const entries = data.entries[type]
-        const shown = entries.slice(0, HEALTH_DATA_SHOWN_ENTRIES)
-        return (
-          <details key={type} className="health-data-type">
-            <summary>
-              {label}: {formatHealthNumber(entries.length, 0)} Einträge
-              {data.truncated.includes(type) && ' (gekürzt)'}
-            </summary>
-            <ul className="health-data-sources">
-              {summarizeBySource(entries, kind).map((summary) => (
-                <li key={summary.source}>{summaryLine(summary, unit)}</li>
-              ))}
-            </ul>
-            <pre className="health-data-entries">
-              {shown.map((entry) => entryLine(entry, type, data.day, true)).join('\n')}
-              {entries.length > shown.length && `\n… ${entries.length - shown.length} weitere (mehr im kopierten Text)`}
-            </pre>
-          </details>
-        )
-      })}
-      {empty.length > 0 && (
-        <p className="hint">Keine Einträge: {empty.map((type) => TYPE_INFO[type].label).join(', ')}</p>
-      )}
-      {failed.map((type) => (
-        <p key={type} className="hint">
-          {TYPE_INFO[type].label}: {data.entries[type].error}
-        </p>
-      ))}
-    </>
   )
 }
 
@@ -5062,8 +4817,7 @@ function LoginPage({ onLoggedIn }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [passwordRepeat, setPasswordRepeat] = useState('')
-  // Required when registering: the app needs them to turn steps into calories and to compute the
-  // daily nutrient targets.
+  // Required when registering: the app needs them to compute the daily nutrient targets.
   const [weightText, setWeightText] = useState('')
   const [heightText, setHeightText] = useState('')
   const [birthDateTexts, setBirthDateTexts] = useState(() => birthDateParts(null))
@@ -5360,36 +5114,23 @@ function useToday() {
   return today
 }
 
-// The sources of the activity, by name: Samsung Health first (its activity calories are exactly
-// Samsung's), Health Connect only while Samsung Health is not connected.
-const ACTIVITY_SOURCES = { samsungHealth, healthConnect }
-
-// Today's steps and activity calories (see samsungHealth.js and healthConnect.js), read when the app
+// Today's steps and activity calories from Samsung Health (see samsungHealth.js), read when the app
 // starts, when it comes back to the foreground, on a new day and on refresh().
-// status: 'unsupported' (browser), 'disconnected', 'loading', 'ok' or 'failed' (reading did not
-// work; data is then what was read last today, if anything). data: see readDay of the source.
-// source: the name of the source read ('samsungHealth' or 'healthConnect'), null if none.
-// connected: { samsungHealth, healthConnect }, which sources are connected in the profile.
+// status: 'unsupported' (browser, iPhone), 'disconnected', 'loading', 'ok' or 'failed' (reading did
+// not work; data is then what was read last today, if anything). data: see samsungHealth.readDay.
 function useActivity(today) {
   const [state, setState] = useState(() => ({
-    status: healthConnect.isSupported() ? 'loading' : 'unsupported',
+    status: samsungHealth.isSupported() ? 'loading' : 'unsupported',
     data: null,
-    source: null,
-    connected: { samsungHealth: false, healthConnect: false },
   }))
 
   const load = useCallback(async () => {
-    const disconnected = { samsungHealth: false, healthConnect: false }
-    if (!healthConnect.isSupported()) return { status: 'unsupported', data: null, source: null, connected: disconnected }
-    const [isSamsung, isHealthConnect] = await Promise.all([samsungHealth.isConnected(), healthConnect.isConnected()])
-    const connected = { samsungHealth: isSamsung, healthConnect: isHealthConnect }
-    const source = isSamsung ? 'samsungHealth' : isHealthConnect ? 'healthConnect' : null
-    if (!source) return { status: 'disconnected', data: null, source, connected }
-    const module = ACTIVITY_SOURCES[source]
+    if (!samsungHealth.isSupported()) return { status: 'unsupported', data: null }
+    if (!(await samsungHealth.isConnected())) return { status: 'disconnected', data: null }
     try {
-      return { status: 'ok', data: await module.readDay(today), source, connected }
+      return { status: 'ok', data: await samsungHealth.readDay(today) }
     } catch {
-      return { status: 'failed', data: await module.lastRead(today), source, connected }
+      return { status: 'failed', data: await samsungHealth.lastRead(today) }
     }
   }, [today])
 
@@ -5407,16 +5148,16 @@ function useActivity(today) {
 
   const refresh = useCallback(() => load().then(setState), [load])
 
-  // Connects a source by name; true if access was granted, reads right away then.
-  async function connect(name) {
-    const granted = await ACTIVITY_SOURCES[name].connect()
+  // true if access was granted; reads right away then.
+  async function connect() {
+    const granted = await samsungHealth.connect()
     if (granted) await refresh()
     return granted
   }
 
-  async function disconnect(name) {
-    await ACTIVITY_SOURCES[name].disconnect()
-    await refresh()
+  async function disconnect() {
+    await samsungHealth.disconnect()
+    setState({ status: 'disconnected', data: null })
   }
 
   return { ...state, refresh, connect, disconnect }

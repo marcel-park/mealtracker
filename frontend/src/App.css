@@ -1499,7 +1499,7 @@ fieldset.plain:disabled input {
   color: var(--favorite);
 }
 
-/* ----- Profile: body data and Health Connect ----- */
+/* ----- Profile: body data and Samsung Health ----- */
 
 /* weight and height side by side */
 .body-fields {
@@ -1552,7 +1552,7 @@ fieldset.plain:disabled input {
   gap: 12px;
 }
 
-/* ----- Health Connect data (admins, see HealthDataPage) ----- */
+/* ----- Samsung Health data (admins, see HealthDataPage) ----- */
 
 .health-data-day {
   display: flex;
@@ -1586,43 +1586,6 @@ fieldset.plain:disabled input {
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
-}
-
-.health-data-workout {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.health-data-type {
-  padding: 8px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.health-data-type summary {
-  cursor: pointer;
-}
-
-.health-data-sources {
-  margin: 8px 0;
-  padding-left: 18px;
-  color: var(--muted);
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
-}
-
-.health-data-entries {
-  max-height: 320px;
-  overflow: auto;
-  margin: 0;
-  padding: 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  font-size: 0.75rem;
-  white-space: pre;
-  user-select: text;
 }
 
 /* ----- Shopping list ----- */

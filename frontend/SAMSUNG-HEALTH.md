@@ -1,13 +1,16 @@
 # Samsung Health direkt lesen
 
-Samsung Health schreibt seine Aktivitätskalorien nicht nach Health Connect (nur die Kalorien von
-Workouts). Damit der Mealtracker genau die Zahl aus Samsung Health → „Tägliche Aktivität“ bekommt,
-liest er sie mit dem **Samsung Health Data SDK** direkt aus Samsung Health
+Der Mealtracker übernimmt Schritte und Aktivitätskalorien genau so, wie Samsung Health sie unter
+„Tägliche Aktivität“ zeigt. Er liest sie mit dem **Samsung Health Data SDK** direkt aus Samsung Health
 (`android/app/src/main/java/io/github/marcelpark/mealtracker/SamsungHealthPlugin.kt`,
 `src/samsungHealth.js`).
 
 Gelesen werden: Schritte, Aktivitätskalorien (Workouts, auch manuell gebuchte, und Alltagsbewegung
-von Handy und Uhr), Gesamtkalorien bis jetzt, aktive Zeit und Strecke.
+von Handy und Uhr, von Samsung ohne Überschneidungen zusammengezählt), Gesamtkalorien bis jetzt,
+aktive Zeit und Strecke.
+
+Health Connect nutzt der Mealtracker nicht: Samsung Health schreibt seine Aktivitätskalorien dort
+nur für Workouts hinein, die Alltagsbewegung fehlt.
 
 ## Einmalig einrichten
 
@@ -51,9 +54,9 @@ cd android
 Profil → **Samsung Health** → „Verbinden“ → in Samsung Health den Zugriff auf Schritte und
 Aktivitätsübersicht erlauben.
 
-Solange Samsung Health verbunden ist, nimmt die Hauptansicht Schritte und Aktivitätskalorien von
-dort. Health Connect wird dann nicht mehr gelesen (bleibt aber verbunden, bis es entfernt wird).
-Steht im Profil „Samsung Health nicht bereit“, nennt der Text den Grund (z. B. Developer Mode aus
-oder Samsung Health veraltet).
+Steht im Profil „Samsung Health nicht bereit“, nennt der Text den Grund. „2003: could not get
+policy“ heißt: „Developer Mode for Data Read“ ist aus (Schritt 2). Danach Samsung Health einmal
+beenden (Einstellungen → Apps → Samsung Health → Stopp erzwingen) und den Mealtracker neu öffnen.
 
-Zum Vergleich zeigt die Admin-Ansicht „Health-Connect-Daten“ ganz oben „Samsung Health direkt“.
+Zum Vergleich mit Samsung Health zeigt die Admin-Ansicht „Daten aus Samsung Health anzeigen“ im
+Profil die gelesenen Werte eines Tages; „Text kopieren“ kopiert sie.
